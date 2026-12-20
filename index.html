@@ -1,0 +1,174 @@
+
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momin TopUp Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f4fa;color:#172033;font-family:Arial,sans-serif}
+.container{max-width:850px;margin:auto;padding:18px}
+header{background:#142b55;color:white;padding:20px;border-radius:14px}
+h1{margin:0}
+.card{background:white;padding:18px;margin-top:16px;border-radius:12px;box-shadow:0 2px 9px #0001}
+input,select{width:100%;padding:13px;margin:8px 0;border:1px solid #ccd3df;border-radius:8px;font-size:15px}
+button{padding:11px 15px;border:0;border-radius:8px;background:#1755bd;color:white;margin:4px;cursor:pointer}
+.reject{background:#c62828}
+.done{background:#16834a}
+.hidden{display:none}
+.order{border-top:1px solid #ddd;padding:14px 0;overflow-wrap:anywhere}
+.status{font-weight:bold}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>Momin TopUp</h1>
+<p>Free Fire Admin Dashboard</p>
+</header>
+
+<section id="login" class="card">
+<h2>Admin Login</h2>
+<input id="email" type="email" placeholder="Admin Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<p id="message"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="card">
+<h2>Dashboard</h2>
+<p>Total Orders: <b id="total">0</b></p>
+<p>Pending: <b id="pending">0</b></p>
+<p>Completed: <b id="completed">0</b></p>
+<button onclick="logout()">Logout</button>
+<button onclick="loadOrders()">Refresh</button>
+</div>
+
+<div class="card">
+<h2>Order Management</h2>
+<select id="filter" onchange="loadOrders()">
+<option value="all">All Orders</option>
+<option value="pending">Pending</option>
+<option value="approved">Approved</option>
+<option value="completed">Completed</option>
+<option value="rejected">Rejected</option>
+</select>
+<div id="orders">Loading...</div>
+</div>
+</section>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+ apiKey:"AIzaSyC3wx8C-SxIObHJDCEpM_OEqxo9By6PN_8",
+ authDomain:"momin-topup.firebaseapp.com",
+ databaseURL:"https://momin-topup-default-rtdb.firebaseio.com",
+ projectId:"momin-topup",
+ storageBucket:"momin-topup.firebasestorage.app",
+ messagingSenderId:"133601902370",
+ appId:"1:133601902370:web:3eb5b12bf3ec4017fa2f7b",
+ measurementId:"G-G8W44E88Q4"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+
+const ADMIN_UID="xa85Czo3k7T4wOg068AmH6iGGHa2";
+
+function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ document.getElementById("message").innerText="Logging in...";
+ auth.signInWithEmailAndPassword(email,password)
+ .catch(e=>document.getElementById("message").innerText=e.message);
+}
+
+function logout(){
+ auth.signOut();
+}
+
+auth.onAuthStateChanged(user=>{
+ if(user && user.uid===ADMIN_UID){
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+  loadOrders();
+ }else{
+  document.getElementById("dashboard").classList.add("hidden");
+  document.getElementById("login").classList.remove("hidden");
+  if(user) auth.signOut();
+ }
+});
+
+function escapeHTML(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",
+  '"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+async function loadOrders(){
+ const box=document.getElementById("orders");
+ box.innerText="Loading...";
+ try{
+  const snap=await db.ref("orders").once("value");
+  const data=snap.val()||{};
+  const rows=Object.entries(data);
+  document.getElementById("total").innerText=rows.length;
+  document.getElementById("pending").innerText=
+   rows.filter(([id,o])=>(o.status||"pending")==="pending").length;
+  document.getElementById("completed").innerText=
+   rows.filter(([id,o])=>o.status==="completed").length;
+
+  const filter=document.getElementById("filter").value;
+  const filtered=rows.filter(([id,o])=>
+   filter==="all"||(o.status||"pending")===filter
+  ).reverse();
+
+  if(!filtered.length){
+   box.innerText="No orders found";
+   return;
+  }
+
+  box.innerHTML=filtered.map(([id,o])=>`
+   <div class="order">
+    <h3>Order: ${escapeHTML(o.orderId||id)}</h3>
+    <p>Player UID: ${escapeHTML(o.uid||o.playerId||"-")}</p>
+    <p>Package: ${escapeHTML(o.packageName||o.package||o.diamonds||"-")}</p>
+    <p>Amount: ৳${escapeHTML(o.amount??"-")}</p>
+    <p>Payment: ${escapeHTML(o.paymentMethod||o.method||"-")}</p>
+    <p>Transaction ID: ${escapeHTML(o.transactionId||o.trxId||"-")}</p>
+    <p>Phone: ${escapeHTML(o.phone||"-")}</p>
+    <p class="status">Status: ${escapeHTML(o.status||"pending")}</p>
+    <button onclick="updateOrder('${id}','approved')">Approve</button>
+    <button class="done" onclick="updateOrder('${id}','completed')">Completed</button>
+    <button class="reject" onclick="updateOrder('${id}','rejected')">Reject</button>
+   </div>
+  `).join("");
+ }catch(e){
+  box.innerText="Error: "+e.message;
+ }
+}
+
+async function updateOrder(id,status){
+ if(!confirm("Change order status to "+status+"?"))return;
+ try{
+  await db.ref("orders/"+id).update({
+   status:status,
+   updatedAt:Date.now()
+  });
+  alert("Order updated");
+  loadOrders();
+ }catch(e){
+  alert("Error: "+e.message);
+ }
+}
+</script>
+</body>
+</html>
