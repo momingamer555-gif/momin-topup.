@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Momin TopUp — Admin</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f4f6fb}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:980px;margin:auto;padding:22px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+h1{font-size:24px;margin:0}small,.muted{color:#68738a}.panel,.stat{background:white;border:1px solid #e3e8f2;border-radius:14px;padding:16px}
+#login{max-width:420px;margin:8vh auto}.field{width:100%;padding:12px;border:1px solid #ccd4e2;border-radius:9px;margin:7px 0 13px;font:inherit}
+button{border:0;border-radius:9px;padding:10px 14px;background:#1e55c7;color:white;font:inherit;cursor:pointer}
+button.secondary{background:#e8edf7;color:#172033}button.danger{background:#b42318}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}.stat strong{font-size:25px;display:block}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0}
+select{padding:10px;border:1px solid #ccd4e2;border-radius:9px;background:white}
+.order{display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px 0;border-top:1px solid #edf0f5}
+.order h3{margin:0 0 6px;font-size:16px}.actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.status{display:inline-block;border-radius:30px;padding:3px 9px;background:#edf1f7;font-size:12px}
+.hidden{display:none!important}.notice{background:#fff8e6;border:1px solid #f1d58b;padding:12px;border-radius:10px;margin:12px 0}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.order{grid-template-columns:1fr}.wrap{padding:14px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div><h1>Momin TopUp</h1><small>Free Fire · Admin Dashboard</small></div><button id="logout" class="secondary hidden">Logout</button></header>
+<section id="login" class="panel">
+<h2>Admin Login</h2>
+<p class="muted">Firebase Authentication দিয়ে লগইন করো।</p>
+<label>Email</label><input id="email" class="field" type="email" autocomplete="username" placeholder="Admin email">
+<label>Password</label><input id="password" class="field" type="password" autocomplete="current-password" placeholder="Password">
+<button id="loginBtn">Login</button><p id="loginMsg" class="muted" role="status"></p>
+</section>
+<section id="dashboard" class="hidden">
+<div class="notice">এই প্যানেল /orders থেকে অর্ডার পড়ে। Approve/Reject/Completed করলে Firebase Database-এ status আপডেট হয়। নিরাপত্তার জন্য নিচের Firebase Rules অবশ্যই বসাতে হবে।</div>
+<div class="grid">
+<div class="stat"><span class="muted">Total orders</span><strong id="total">0</strong></div>
+<div class="stat"><span class="muted">Pending</span><strong id="pending">0</strong></div>
+<div class="stat"><span class="muted">Completed</span><strong id="completed">0</strong></div>
+</div>
+<div class="toolbar"><select id="filter"><option value="all">সব অর্ডার</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="completed">Completed</option><option value="rejected">Rejected</option></select><button id="refresh" class="secondary">Refresh</button></div>
+<div id="orders" class="panel">অর্ডার লোড হচ্ছে…</div>
+</section>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyC3wx8C-SxIObHJDCEpM_OEqxo9By6PN_8",
+  authDomain: "momin-topup.firebaseapp.com",
+  databaseURL: "https://momin-topup-default-rtdb.firebaseio.com",
+  projectId: "momin-topup",
+  storageBucket: "momin-topup.firebasestorage.app",
+  messagingSenderId: "133601902370",
+  appId: "1:133601902370:web:3eb5b12bf3ec4017fa2f7b",
+  measurementId: "G-G8W44E88Q4"
+};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(), db=firebase.database();
+const $=id=>document.getElementById(id);
+let ordersRef=null, ordersData={};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function showAuthed(user){
+  $("login").classList.add("hidden");$("dashboard").classList.remove("hidden");$("logout").classList.remove("hidden");
+  if(ordersRef)ordersRef.off();
+  ordersRef=db.ref("orders");
+  ordersRef.on("value",snap=>{ordersData=snap.val()||{};render();},err=>{$("orders").textContent="ডেটা পড়া যায়নি: "+err.message;});
+}
+function render(){
+ const rows=Object.entries(ordersData).map(([id,o])=>({id,...(o||{})}));
+ $("total").textContent=rows.length;
+ $("pending").textContent=rows.filter(o=>(o.status||"pending")==="pending").length;
+ $("completed").textContent=rows.filter(o=>o.status==="completed").length;
+ const f=$("filter").value;const shown=rows.filter(o=>f==="all"||(o.status||"pending")===f).reverse();
+ if(!shown.length){$("orders").textContent="কোনো অর্ডার পাওয়া যায়নি।";return;}
+ $("orders").innerHTML=shown.map(o=>`<article class="order">
+ <div><h3>Order: ${esc(o.orderId||o.id)}</h3>
+ <div>Player UID: <b>${esc(o.uid||o.playerId||"—")}</b></div>
+ <div>Package: ${esc(o.packageName||o.package||o.diamonds||"—")}</div>
+ <div>Amount: ৳${esc(o.amount??"—")} · Payment: ${esc(o.paymentMethod||o.method||"—")}</div>
+ <div>Transaction: ${esc(o.transactionId||o.trxId||"—")}</div>
+ <div class="muted">Customer: ${esc(o.customerName||o.name||"—")} · Phone: ${esc(o.phone||"—")}</div>
+ <span class="status">${esc(o.status||"pending")}</span></div>
+ <div class="actions">
+ <button data-id="${esc(o.id)}" data-status="approved">Approve</button>
+ <button data-id="${esc(o.id)}" data-status="completed">Completed</button>
+ <button class="danger" data-id="${esc(o.id)}" data-status="rejected">Reject</button>
+ </div></article>`).join("");
+}
+$("orders").addEventListener("click",async e=>{
+ const b=e.target.closest("button[data-id]");if(!b)return;
+ const id=b.dataset.id,status=b.dataset.status;
+ if(!confirm("এই অর্ডারের status "+status+" করতে চাও?"))return;
+ try{await db.ref("orders/"+id).update({status,updatedAt:Date.now()});}
+ catch(err){alert("আপডেট হয়নি: "+err.message);}
+});
+$("loginBtn").onclick=async()=>{
+ $("loginMsg").textContent="লগইন হচ্ছে…";
+ try{await auth.signInWithEmailAndPassword($("email").value.trim(),$("password").value);$("loginMsg").textContent="";}
+ catch(e){$("loginMsg").textContent="লগইন হয়নি: "+e.message;}
+};
+$("logout").onclick=()=>auth.signOut();
+$("refresh").onclick=()=>ordersRef&&ordersRef.once("value").then(s=>{ordersData=s.val()||{};render();});
+$("filter").onchange=render;
+auth.onAuthStateChanged(user=>{
+ if(user)showAuthed(user);
+ else{$("dashboard").classList.add("hidden");$("login").classList.remove("hidden");$("logout").classList.add("hidden");if(ordersRef)ordersRef.off();}
+});
+</script>
+</body></html>
